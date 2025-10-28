@@ -15,6 +15,22 @@ local kWidth = nil
 local kHeight = nil
 local kTex = nil
 
+function connectionClosed2()
+  print('connectionClosed2')
+end
+
+function requestComplete2()
+  print('requestComplete2')
+end
+
+function requestCallback2(conn)
+  print('requestCallback2')
+end
+
+function headersRead2()
+  print('headersRead2')
+end
+
 function connectionClosed()
   print('connectionClosed')
 end
@@ -45,8 +61,7 @@ function requestCallback(conn)
   end
   kWidth = tonumber(dims[1])
   kHeight = tonumber(dims[2])
-  kData = res:sub(lines[1]:len() + lines[2]:len())
-  -- TODO draw the image to the screen using pushContext
+  kData = res:sub(lines[1]:len() + lines[2]:len() + 3)
   -- TODO send the image to the printer
 end
 
@@ -126,9 +141,56 @@ function initTex(width, height)
   gfx.popContext()
 end
 
+function u16le(n)
+  return string.char(n & 0x00ff) .. string.char((n >> 8) & 0x00ff)
+end
+
+function sendToPrinter()
+  local escpos = '\x1d\x28\x4c'
+  escpos = escpos .. u16le(kData:len() + 10)
+  escpos = escpos .. '\x30\x70\x30\x01\x01\x31'
+  escpos = escpos .. u16le(kWidth)
+  escpos = escpos .. u16le(kHeight)
+  escpos = escpos .. kData
+  escpos = escpos .. '\x1d\x28\x4c\x02\x00\x30\x32\x00'
+  escpos = escpos .. '\x1b\x64\x06'
+  escpos = escpos .. '\x1d\x56\x00'
+
+  playdate.setNewlinePrinted(false)
+  for i = 1, escpos:len() do
+    print(string.format('%02x ', escpos:byte(i, i)))
+    if (i - 1) % 16 == 0 then
+      print('\n')
+    end
+  end
+  playdate.setNewlinePrinted(true)
+  postBytesToPrinter(escpos)
+end
+
+function postBytesToPrinter(data)
+  local conn = playdate.network.http.new("10.100.1.159", 4000, false, ":3 :3")
+  assert(conn)
+
+  conn:setHeadersReadCallback(headersRead2)
+  conn:setConnectionClosedCallback(connectionClosed2)
+  conn:setRequestCompleteCallback(requestComplete2)
+  conn:setRequestCallback(requestCallback2)
+
+  conn:setConnectTimeout(2)
+  conn:setKeepAlive(true)
+
+  local post_request, post_error = conn:post('/escpos', 'Content-Type: application/octet-stream', data)
+  print(post_request)
+  print(post_error)
+end
+
 function playdate.update()
   local deltaTime = playdate.getElapsedTime()
   playdate.resetElapsedTime()
+
+  if playdate.buttonJustPressed(playdate.kButtonA) then
+    sendToPrinter()
+  end
 
   gfx.setBackgroundColor(gfx.kColorWhite)
   gfx.clear()
