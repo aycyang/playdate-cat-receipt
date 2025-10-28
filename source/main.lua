@@ -1,0 +1,146 @@
+--[[ vim config just for this file
+
+set makeprg=./build_and_run.sh
+nnoremap <cr> :make<cr>
+
+--]]
+
+import "CoreLibs/graphics"
+import "CoreLibs/object"
+import "CoreLibs/sprites"
+
+local gfx <const> = playdate.graphics
+local kData = nil
+local kWidth = nil
+local kHeight = nil
+local kTex = nil
+
+function connectionClosed()
+  print('connectionClosed')
+end
+
+function requestComplete()
+  print('requestComplete')
+end
+
+function requestCallback(conn)
+  print('requestCallback')
+  -- check the number of bytes available to read
+  local bytes = conn:getBytesAvailable()
+  print(string.format("HTTP GET getBytesAvailable: %i", bytes))
+
+  -- read that number of bytes
+  local res = conn:read(bytes)
+  -- print(string.format("\tHTTP data received: %s", res))
+  print(res:sub(1, 12))
+  print()
+  lines = {}
+  for s in res:gmatch('[^\r\n]+') do
+    table.insert(lines, s)
+  end
+  assert(lines[1] == 'P4')
+  dims = {}
+  for s in lines[2]:gmatch('[^ ]+') do
+    table.insert(dims, s)
+  end
+  kWidth = tonumber(dims[1])
+  kHeight = tonumber(dims[2])
+  kData = res:sub(lines[1]:len() + lines[2]:len())
+  -- TODO draw the image to the screen using pushContext
+  -- TODO send the image to the printer
+end
+
+function drawToTex()
+  gfx.pushContext(kTex)
+  if true then
+    local widthInBytes = (kWidth + 7) // 8
+    print(widthInBytes)
+    for i = 1, kData:len() do
+      local y = (i - 1) // widthInBytes
+      local xBase = ((i - 1) % widthInBytes) * 8
+      local byte = kData:byte(i, i)
+      for j = 1, 8 do
+        if byte & 0x01 == 0x01 then
+          gfx.setColor(gfx.kColorBlack)
+        else
+          gfx.setColor(gfx.kColorWhite)
+        end
+        gfx.drawPixel(xBase + 8 - j, y)
+        byte = byte >> 1
+      end
+    end
+  end
+  gfx.popContext()
+end
+
+function headersRead()
+  print('headersRead')
+end
+
+function fetchImg()
+  print("connecting...")
+  local conn = playdate.network.http.new("localhost", 3000, false, ":3")
+  assert(conn)
+
+  conn:setHeadersReadCallback(headersRead)
+  conn:setConnectionClosedCallback(connectionClosed)
+  conn:setRequestCompleteCallback(requestComplete)
+  conn:setRequestCallback(requestCallback)
+
+  conn:setConnectTimeout(2)
+  conn:setKeepAlive(true)
+
+  -- Send a GET request
+  local get_request, get_error = conn:get("/?url=https://cataas.com/cat?width=400&size=small")
+  assert(get_request, get_error)
+end
+
+function dumpTable(t)
+  for k, v in pairs(t) do
+    print(k.."=", v)
+  end
+end
+
+function onConnect(err)
+  if err then
+    print(err)
+    return
+  end
+  print("Playdate is online!")
+  coroutine.resume(coroutine.create(fetchImg))
+end
+
+
+function init()
+  playdate.network.setEnabled(true, onConnect)
+end
+
+function initTex(width, height)
+  kTex = gfx.image.new(width, height)
+  gfx.pushContext(kTex)
+    gfx.setBackgroundColor(gfx.kColorWhite)
+    gfx.clear()
+    gfx.setColor(gfx.kColorBlack)
+    gfx.drawRect(0, 0, width, height)
+    gfx.drawPixel(100, 100)
+  gfx.popContext()
+end
+
+function playdate.update()
+  local deltaTime = playdate.getElapsedTime()
+  playdate.resetElapsedTime()
+
+  gfx.setBackgroundColor(gfx.kColorWhite)
+  gfx.clear()
+
+  if kData and not kTex then
+    initTex(kWidth, kHeight)
+    drawToTex()
+  end
+
+  if kTex then
+    kTex:draw(0, 0)
+  end
+end
+
+init()
