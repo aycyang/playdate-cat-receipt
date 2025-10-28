@@ -14,6 +14,7 @@ local kData = nil
 local kWidth = nil
 local kHeight = nil
 local kTex = nil
+local kAcc = nil
 
 function connectionClosed2()
   print('connectionClosed2')
@@ -37,6 +38,7 @@ end
 
 function requestComplete()
   print('requestComplete')
+  kAcc = 0
 end
 
 function requestCallback(conn)
@@ -128,6 +130,14 @@ end
 
 function init()
   playdate.network.setEnabled(true, onConnect)
+  kAcc = 0
+end
+
+function clearTex()
+  gfx.pushContext(kTex)
+    gfx.setBackgroundColor(gfx.kColorWhite)
+    gfx.clear()
+  gfx.popContext()
 end
 
 function initTex(width, height)
@@ -188,8 +198,30 @@ function playdate.update()
   local deltaTime = playdate.getElapsedTime()
   playdate.resetElapsedTime()
 
-  if playdate.buttonJustPressed(playdate.kButtonA) then
+  local change, _ = playdate.getCrankChange()
+  if change > 0 then
+    kAcc += change
+  end
+
+  if kHeight and kAcc and kAcc > kHeight then
     sendToPrinter()
+    clearTex()
+    kAcc = 0
+    kTex = nil
+    kData = nil
+    kWidth = nil
+    kHeight = nil
+    coroutine.resume(coroutine.create(fetchImg))
+  end
+
+  if playdate.buttonJustPressed(playdate.kButtonRight) then
+    clearTex()
+    kAcc = 0
+    kTex = nil
+    kData = nil
+    kWidth = nil
+    kHeight = nil
+    coroutine.resume(coroutine.create(fetchImg))
   end
 
   gfx.setBackgroundColor(gfx.kColorWhite)
@@ -201,7 +233,7 @@ function playdate.update()
   end
 
   if kTex then
-    kTex:draw(0, 0)
+    kTex:draw(0, -kAcc)
   end
 end
 
